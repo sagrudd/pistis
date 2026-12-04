@@ -15,6 +15,12 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[1]
 POLICY_PARENT = "ef00ff34efbb9cfeac9298c9c77f1dc9694162cd"
 COMBINED_RECIPE_SHA256 = "5bccf01114fa01603f7cb1bae533899e5a16239962970f61e1e3c347c04dfc4a"
+COMBINED_WIRING_PATHS = {
+    "ios/RegressionHarness/README.md",
+    "ios/RegressionHarness/preflight.py",
+    "ios/RegressionHarness/recipe.int07-p549.json",
+    "ios/RegressionHarness/run-source-regressions.sh",
+}
 
 
 def approved_dependency_policy(baseline):
@@ -92,16 +98,19 @@ def swift_toolchain():
     }
 
 
-def git_observation(repository):
+def git_observation(repository, *, include_untracked=False):
     if not (repository / ".git").exists():
         return {"head": None, "clean": None}
+    status_args = ["status", "--porcelain=v1"]
+    if include_untracked:
+        status_args.append("--untracked-files=all")
     try:
         head = subprocess.run(
             ["git", "-C", str(repository), "rev-parse", "HEAD"],
             capture_output=True, check=True, timeout=5,
         ).stdout.decode("ascii").strip()
         status = subprocess.run(
-            ["git", "-C", str(repository), "status", "--porcelain=v1"],
+            ["git", "-C", str(repository), *status_args],
             capture_output=True, check=True, timeout=5,
         ).stdout
         return {
@@ -173,15 +182,25 @@ def combined_observation(ios_checkout):
     selection = recipe["selected_sources_for_review"]
     rust = selection["rust"]
     ios = selection["ios"]
-    parent = subprocess.check_output(
-        ["git", "-C", str(REPOSITORY), "rev-parse", "HEAD^"],
-        text=True, timeout=5,
-    ).strip()
-    if parent != rust["revision"]:
-        raise ValueError("Unexpected combined Rust source parent")
+    rust_state = git_observation(REPOSITORY, include_untracked=True)
+    if rust_state["clean"] is not True:
+        raise ValueError("Combined Rust source checkout must be clean")
+    git = ["git", "-C", str(REPOSITORY)]
+    if subprocess.run(
+        [*git, "merge-base", "--is-ancestor", rust["revision"], rust_state["head"]],
+        check=False, timeout=5,
+    ).returncode != 0:
+        raise ValueError("Unexpected combined Rust source ancestry")
+    delta = subprocess.check_output(
+        [*git, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
+         rust["revision"], rust_state["head"], "--"],
+        timeout=5,
+    )
+    if set(delta.decode().rstrip("\0").split("\0")) != COMBINED_WIRING_PATHS:
+        raise ValueError("Unexpected combined Rust source delta")
     if hashlib.sha256((REPOSITORY / "Cargo.lock").read_bytes()).hexdigest() != rust["cargo_lock_sha256"]:
         raise ValueError("Unexpected combined Rust lock")
-    ios_state = git_observation(ios_checkout)
+    ios_state = git_observation(ios_checkout, include_untracked=True)
     if ios_state != {"head": ios["revision"], "clean": True}:
         raise ValueError("Unexpected combined iOS source checkout")
     manifest = ios_checkout / "ios/PistisApp/pistis-ios-release.json"
@@ -190,6 +209,8 @@ def combined_observation(ios_checkout):
     if not integrated_source_inputs(ios_checkout, recipe)["matches_pinned_integrated_source"]:
         raise ValueError("Unexpected combined iOS source inputs")
     report = observation(recipe)
+    if git_observation(REPOSITORY, include_untracked=True) != rust_state:
+        raise ValueError("Combined Rust source checkout changed during preflight")
     report["simulator_recipe_sha256"] = digest
     return report
 

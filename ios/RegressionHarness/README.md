@@ -12,5 +12,8 @@ For the separately selected INT-07 source pair, run
 `ios/RegressionHarness/run-source-regressions.sh --combined-preflight-only IOS_CHECKOUT`
 from its clean, reviewed execution checkout. The preflight verifies the selected
 iOS checkout and logs the digest of the same recipe bytes used by the roster
-guard. This mode exits before product tools and requires separate approval of
-the execution checkout and offline resource for any combined test run.
+guard. Both this mode and the direct combined Python check require clean
+checkouts. The Rust checkout must descend from the pinned source and its
+committed changes must stay within the four recipe-wiring files. This mode
+exits before product tools. Any combined run still requires approval of the
+exact execution checkout and offline resource.

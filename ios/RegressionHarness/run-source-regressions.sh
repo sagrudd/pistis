@@ -12,6 +12,25 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+if [[ $# -ne 0 ]]; then
+  if [[ $# -ne 2 || "$1" != "--combined-preflight-only" ]]; then
+    echo 'Usage: run-source-regressions.sh [--combined-preflight-only IOS_CHECKOUT]' >&2
+    exit 64
+  fi
+  combined_report="$(python3 ios/RegressionHarness/preflight.py --combined-ios-checkout "$2")"
+  python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+if (not v["ios_manifest"]["local_witness_matches"] or v["qualifies_release"]
+        or not v["source_inputs"]["matches_pinned_integrated_source"]
+        or not v["dependency_policy"]["matches_approved_coverage_only_policy"]):
+    sys.exit("Combined source preflight rejected")
+print("simulator_recipe_sha256=" + v["simulator_recipe_sha256"])
+print("Combined source preflight matched; offline execution admission pending")
+' <<< "$combined_report"
+  exit
+fi
+
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 umask 077
 private_tmp="$(mktemp -d /tmp/p.XXXXXXXX)"

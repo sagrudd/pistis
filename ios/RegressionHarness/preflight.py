@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only source/tool preflight, never a service or release admission check."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[1]
 POLICY_PARENT = "ef00ff34efbb9cfeac9298c9c77f1dc9694162cd"
+COMBINED_RECIPE_SHA256 = "5bccf01114fa01603f7cb1bae533899e5a16239962970f61e1e3c347c04dfc4a"
 
 
 def approved_dependency_policy(baseline):
@@ -37,7 +39,7 @@ def dependency_policy(pistis):
         return {"matches_approved_coverage_only_policy": False, "sha256": None}
 
 
-def integrated_source_inputs(pistis):
+def integrated_source_inputs(pistis, recipe=None):
     """Pin integration deltas without treating this developer recipe as authority."""
     denied = {"matches_pinned_integrated_source": False}
 
@@ -48,7 +50,8 @@ def integrated_source_inputs(pistis):
         ).stdout
 
     try:
-        recipe = json.loads((HERE / "recipe.json").read_text(encoding="utf-8"))
+        if recipe is None:
+            recipe = json.loads((HERE / "recipe.json").read_text(encoding="utf-8"))
         baseline = recipe["integrated_source_baseline"]
         revision = baseline["revision"]
         expected = baseline["source_blobs"]
@@ -127,7 +130,7 @@ def release_witness(pistis):
         return {"identity": None, "version": None, "local_witness_matches": False}
 
 
-def observation():
+def observation(recipe=None):
     return {
         "schema": "pistis.internal-ios-regression.preflight.v1",
         "source_checkouts": {
@@ -136,7 +139,7 @@ def observation():
         },
         "ios_manifest": release_witness(REPOSITORY),
         "dependency_policy": dependency_policy(REPOSITORY),
-        "source_inputs": integrated_source_inputs(REPOSITORY),
+        "source_inputs": integrated_source_inputs(REPOSITORY, recipe),
         "local_toolchain": {
             "os": platform.system().lower(),
             "swift": swift_toolchain(),
@@ -157,5 +160,51 @@ def observation():
     }
 
 
+def read_combined_recipe(path):
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != COMBINED_RECIPE_SHA256:
+        raise ValueError("Combined recipe digest mismatch")
+    return json.loads(raw), digest
+
+
+def combined_observation(ios_checkout):
+    recipe, digest = read_combined_recipe(HERE / "recipe.int07-p549.json")
+    selection = recipe["selected_sources_for_review"]
+    rust = selection["rust"]
+    ios = selection["ios"]
+    parent = subprocess.check_output(
+        ["git", "-C", str(REPOSITORY), "rev-parse", "HEAD^"],
+        text=True, timeout=5,
+    ).strip()
+    if parent != rust["revision"]:
+        raise ValueError("Unexpected combined Rust source parent")
+    if hashlib.sha256((REPOSITORY / "Cargo.lock").read_bytes()).hexdigest() != rust["cargo_lock_sha256"]:
+        raise ValueError("Unexpected combined Rust lock")
+    ios_state = git_observation(ios_checkout)
+    if ios_state != {"head": ios["revision"], "clean": True}:
+        raise ValueError("Unexpected combined iOS source checkout")
+    manifest = ios_checkout / "ios/PistisApp/pistis-ios-release.json"
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != ios["release_manifest_sha256"]:
+        raise ValueError("Unexpected combined iOS release manifest")
+    if not integrated_source_inputs(ios_checkout, recipe)["matches_pinned_integrated_source"]:
+        raise ValueError("Unexpected combined iOS source inputs")
+    report = observation(recipe)
+    report["simulator_recipe_sha256"] = digest
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--combined-ios-checkout", type=Path)
+    args = parser.parse_args()
+    try:
+        report = (combined_observation(args.combined_ios_checkout)
+                  if args.combined_ios_checkout is not None else observation())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        parser.exit(65, f"{error}\n")
+    print(json.dumps(report, sort_keys=True, separators=(",", ":")))
+
+
 if __name__ == "__main__":
-    print(json.dumps(observation(), sort_keys=True, separators=(",", ":")))
+    main()

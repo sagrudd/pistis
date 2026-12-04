@@ -13,7 +13,8 @@ For the separately selected INT-07 source pair, run
 from its clean, reviewed execution checkout. The preflight verifies the selected
 iOS checkout and logs the digest of the same recipe bytes used by the roster
 guard. Both this mode and the direct combined Python check require clean
-checkouts. The Rust checkout must descend from the pinned source and its
+checkouts and verify tracked file bytes independently of Git status. The
+Python report includes both exact commit and tree identities. The Rust checkout must descend from the pinned source and its
 committed changes must stay within the four recipe-wiring files. This mode
 exits before product tools. Any combined run still requires approval of the
 exact execution checkout and offline resource.

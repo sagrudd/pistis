@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def git_observation(repository, *, include_untracked=False):
         return {"head": None, "clean": None}
     status_args = ["status", "--porcelain=v1"]
     if include_untracked:
-        status_args.append("--untracked-files=all")
+        status_args.extend(("--untracked-files=all", "--ignored=matching"))
     try:
         head = subprocess.run(
             ["git", "-C", str(repository), "rev-parse", "HEAD"],
@@ -177,6 +178,32 @@ def read_combined_recipe(path):
     return json.loads(raw), digest
 
 
+def verify_working_tree(checkout, revision):
+    """Verify committed blob bytes independently of Git index status flags."""
+    checkout = checkout.resolve(strict=True)
+    git = ["git", "-C", str(checkout)]
+    tree = subprocess.check_output([*git, "rev-parse", f"{revision}^{{tree}}"],
+                                   text=True, timeout=5).strip()
+    entries = subprocess.check_output([*git, "ls-tree", "-rz", revision], timeout=5)
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        header, name = entry.split(b"\t", 1)
+        mode, kind, blob = header.split()
+        relative = os.fsdecode(name)
+        path = checkout / relative
+        details = path.lstat()
+        if (kind != b"blob" or mode not in (b"100644", b"100755")
+                or not stat.S_ISREG(details.st_mode) or path.resolve(strict=True) != path
+                or bool(details.st_mode & stat.S_IXUSR) != (mode == b"100755")):
+            raise ValueError(f"Source file mode or location differs: {relative}")
+        contents = path.read_bytes()
+        object_bytes = b"blob " + str(len(contents)).encode() + b"\0" + contents
+        if hashlib.sha1(object_bytes, usedforsecurity=False).hexdigest().encode() != blob:
+            raise ValueError(f"Source file bytes differ: {relative}")
+    return tree
+
+
 def combined_observation(ios_checkout):
     recipe, digest = read_combined_recipe(HERE / "recipe.int07-p549.json")
     selection = recipe["selected_sources_for_review"]
@@ -208,9 +235,24 @@ def combined_observation(ios_checkout):
         raise ValueError("Unexpected combined iOS release manifest")
     if not integrated_source_inputs(ios_checkout, recipe)["matches_pinned_integrated_source"]:
         raise ValueError("Unexpected combined iOS source inputs")
+    rust_tree = verify_working_tree(REPOSITORY, rust_state["head"])
+    ios_tree = verify_working_tree(ios_checkout, ios_state["head"])
+    if ios_tree != ios["tree"]:
+        raise ValueError("Unexpected combined iOS source tree")
     report = observation(recipe)
+    if not (report["ios_manifest"]["local_witness_matches"]
+            and report["source_inputs"]["matches_pinned_integrated_source"]
+            and report["dependency_policy"]["matches_approved_coverage_only_policy"]
+            and not report["qualifies_release"]):
+        raise ValueError("Combined source preflight rejected")
     if git_observation(REPOSITORY, include_untracked=True) != rust_state:
         raise ValueError("Combined Rust source checkout changed during preflight")
+    if git_observation(ios_checkout, include_untracked=True) != ios_state:
+        raise ValueError("Combined iOS source checkout changed during preflight")
+    report["combined_source"] = {
+        "rust_execution": {"revision": rust_state["head"], "tree": rust_tree},
+        "ios": {"revision": ios_state["head"], "tree": ios_tree},
+    }
     report["simulator_recipe_sha256"] = digest
     return report
 

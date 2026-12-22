@@ -64,7 +64,7 @@ serde = "1.0.228"
 serde_json = "1.0.145"
 security-framework = "=3.7.0"
 sha2 = "0.10.9"
-thesaurophylax-api = { version = "=0.94.8-pre.1", git = "https://github.com/sagrudd/thesaurophylax.git", rev = "402be19572a167972677d99abaa005a4ec64870b" }
+thesaurophylax-api = { version = "=0.94.8-pre.1", git = "https://github.com/sagrudd/thesaurophylax.git", rev = "8061ed9469a96d57468e822f5e3ab62aaa6922d0" }
 subtle = "2.6.1"
 url = "2.5.7"
 x509-parser = { version = "0.18", features = ["verify"] }

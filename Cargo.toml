@@ -51,7 +51,7 @@ pistis-domain = { version = "0.1.0", path = "crates/pistis-domain" }
 pistis-github = { version = "0.1.0", path = "crates/pistis-github" }
 pistis-google = { version = "0.1.0", path = "crates/pistis-google" }
 pistis-identity = { version = "0.1.1", path = "crates/pistis-identity" }
-pistis-monas = { version = "0.13.1-pre.1", path = "crates/pistis-monas" }
+pistis-monas = { version = "0.13.1-pre.2", path = "crates/pistis-monas" }
 pistis-agent = { version = "0.1.2", path = "crates/pistis-agent" }
 pistis-protocol = { version = "0.2.2", path = "crates/pistis-protocol" }
 pistis-qr = { version = "0.1.3", path = "crates/pistis-qr" }
@@ -64,7 +64,7 @@ serde = "1.0.228"
 serde_json = "1.0.145"
 security-framework = "=3.7.0"
 sha2 = "0.10.9"
-thesaurophylax-api = { version = "=0.94.8-pre.1", git = "https://github.com/sagrudd/thesaurophylax.git", rev = "8061ed9469a96d57468e822f5e3ab62aaa6922d0" }
+thesaurophylax-api = { version = "=0.94.8-pre.2", git = "https://github.com/sagrudd/thesaurophylax.git", rev = "5ad70049266e418e6a8895a6da5dc5d0162d4a09" }
 subtle = "2.6.1"
 url = "2.5.7"
 x509-parser = { version = "0.18", features = ["verify"] }

@@ -22,8 +22,8 @@ pub const CURRENT_SCHEMA_VERSION: i64 = 1;
 
 /// Failure to establish or validate the device-registry schema.
 ///
-/// Version 0.2 exposes `rusqlite` 0.39 errors. Consumers of the historical
-/// 0.1 API with `rusqlite` 0.37 must explicitly adopt this compatibility window.
+/// This source candidate exposes `rusqlite` 0.41 errors. Consumers must
+/// explicitly adopt the matching SQLite error type and dependency.
 #[derive(Debug)]
 pub enum MigrationError {
     /// `SQLite` rejected an operation or reported corrupt storage.
@@ -220,6 +220,11 @@ fn unix_time_millis() -> Result<i64, MigrationError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bundled_sqlite_includes_page_cache_security_fix() {
+        assert!(rusqlite::version_number() >= 3_054_000);
+    }
+
     use super::*;
 
     #[test]
